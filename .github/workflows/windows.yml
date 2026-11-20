@@ -1,0 +1,32 @@
+name: Windows x64
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configura Flutter stable
+        shell: pwsh
+        run: |
+          $version = (Get-Content .flutter-version -Raw).Trim()
+          $sdk = Join-Path $env:RUNNER_TEMP flutter-sdk
+          git clone --branch $version --depth 1 https://github.com/flutter/flutter.git $sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          (Join-Path $sdk bin) >> $env:GITHUB_PATH
+      - run: flutter --version
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test tool hook
+      - run: flutter analyze --no-pub lib test tool hook
+      - run: flutter test
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Where-Is-My-Space-Windows-x64
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error
