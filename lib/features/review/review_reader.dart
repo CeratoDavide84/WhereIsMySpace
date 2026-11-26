@@ -71,6 +71,7 @@ ReviewResults _read(
 ) {
   final db = sqlite3.open(snapshot.filename, mode: OpenMode.readOnly);
   final paths = ScanIndex.open(snapshot.filename, displayScope: displayScope);
+  final pathStyle = pathForScope(displayScope);
   try {
     db.execute('''
       CREATE TEMP TABLE roots(id INTEGER, kind TEXT, project TEXT, PRIMARY KEY(id,kind));
@@ -93,14 +94,14 @@ ReviewResults _read(
         ]);
       }
     }
-    final drive = windowsPath.rootPrefix(displayScope);
+    final drive = pathStyle.rootPrefix(displayScope);
     for (
-      var parent = windowsPath.dirname(displayScope);
-      windowsPath.isWithin(drive.toLowerCase(), parent.toLowerCase());
-      parent = windowsPath.dirname(parent)
+      var parent = pathStyle.dirname(displayScope);
+      pathStyle.isWithin(drive.toLowerCase(), parent.toLowerCase());
+      parent = pathStyle.dirname(parent)
     ) {
       final match = _managedOwner(
-        windowsPath.relative(parent, from: drive).toLowerCase(),
+        pathStyle.relative(parent, from: drive).toLowerCase(),
       );
       if (match != null) {
         db.execute('INSERT INTO managed VALUES (?,?,?)', [
@@ -119,7 +120,7 @@ ReviewResults _read(
       final id = row['id'] as int;
       final path = paths.pathOf(id);
       final match = _managedOwner(
-        windowsPath.relative(path, from: drive).toLowerCase(),
+        pathStyle.relative(path, from: drive).toLowerCase(),
       );
       if (match != null) {
         db.execute('INSERT OR IGNORE INTO managed VALUES (?,?,?)', [
@@ -153,7 +154,7 @@ ReviewResults _read(
           path: path,
           relative: path == displayScope
               ? ''
-              : windowsPath.relative(path, from: displayScope),
+              : pathStyle.relative(path, from: displayScope),
           project: row['project'] as String,
           kind: ReviewKind.values.byName(row['kind'] as String),
           reason: row['reason'] as String,

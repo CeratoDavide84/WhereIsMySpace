@@ -125,7 +125,7 @@ ArchiveFreshness _check(ArchiveFolder folder) {
   }
 }
 
-bool _differentIdentity(ArchivedChild saved, WindowsDirectoryEntry actual) {
+bool _differentIdentity(ArchivedChild saved, DirectoryEntry actual) {
   final before = saved.identity;
   final after = actual.identity;
   return before != null &&

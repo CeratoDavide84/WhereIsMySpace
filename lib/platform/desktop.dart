@@ -44,13 +44,29 @@ class DesktopServices {
     });
   });
 
-  Future<void> reveal(String path, {String? volumeIdentity}) => Isolate.run(() {
-    if (volumeIdentity != null &&
-        windowsVolumeGuid(windowsPath.rootPrefix(path)) != volumeIdentity) {
-      throw FileSystemException('Unità non disponibile', path);
+  Future<void> reveal(String path, {String? volumeIdentity}) async {
+    if (!Platform.isWindows) {
+      final isFolder = await Directory(path).exists();
+      if (!isFolder && !await File(path).exists()) {
+        throw FileSystemException('Posizione non disponibile', path);
+      }
+      final target = isFolder ? path : pathForScope(path).dirname(path);
+      final result = Platform.isMacOS
+          ? await Process.run('/usr/bin/open', ['-R', path])
+          : await Process.run('xdg-open', [target]);
+      if (result.exitCode != 0) {
+        throw FileSystemException('File manager non disponibile', path);
+      }
+      return;
     }
-    _revealInWindows(path);
-  });
+    await Isolate.run(() {
+      if (volumeIdentity != null &&
+          windowsVolumeGuid(windowsPath.rootPrefix(path)) != volumeIdentity) {
+        throw FileSystemException('Unità non disponibile', path);
+      }
+      _revealInWindows(path);
+    });
+  }
 }
 
 List<DiskVolume> _readVolumes() => using((arena) {

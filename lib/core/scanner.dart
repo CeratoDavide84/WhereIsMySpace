@@ -6,6 +6,7 @@ import 'dart:isolate';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../platform/ntfs_journal.dart';
+import '../platform/posix_file_system.dart';
 import '../platform/windows_file_system.dart';
 import '../storage/index_catalog.dart';
 import '../storage/scan_index.dart';
@@ -231,11 +232,14 @@ void _scanMain(_ScanJob job) {
 
 class _ScanWorker {
   _ScanWorker(this.job)
-    : scope = windowsPath.normalize(displayWindowsPath(job.path)),
+    : scope = Platform.isWindows
+          ? windowsPath.normalize(displayWindowsPath(job.path))
+          : pathForScope(job.path).normalize(job.path),
       request = _ReadFolder(0, 0, 0, job.metric);
 
   final _ScanJob job;
   final String scope;
+  late final _path = pathForScope(scope);
   final clock = Stopwatch()..start();
   final issues = <ScanIssue>[];
   final issueCounts = <IssueKind, int>{};
@@ -369,26 +373,18 @@ class _ScanWorker {
   }
 
   Future<void> _scan() async {
-    if (!Platform.isWindows || !RegExp(r'^[a-zA-Z]:\\').hasMatch(scope)) {
-      throw const _Stopped('Scegli una cartella su un’unità locale Windows.');
-    }
-    final letter = windowsPath.rootPrefix(scope);
-    if (!isLocalDrive(letter)) {
-      throw const _Stopped('L’unità locale non è disponibile.');
-    }
-    _letterRoot = letter;
-    final volume = windowsVolumeGuid(letter);
-    if (volume == null ||
-        (job.expectedVolume != null && job.expectedVolume != volume)) {
-      throw const _Stopped('L’unità è cambiata o non è disponibile.');
-    }
+    final letter = Platform.isWindows ? _path.rootPrefix(scope) : null;
+    final volume = letter == null
+        ? localFolderIdentity
+        : _prepareWindows(letter);
     _volume = volume;
-    allocationSupported =
-        job.backend == ScanBackend.windows &&
-        windowsFileSystem(letter) == 'NTFS';
+    if (letter == null &&
+        (!_path.isAbsolute(scope) || !Directory(scope).existsSync())) {
+      throw const _Stopped('Scegli una cartella accessibile.');
+    }
     _prepareIndex();
-    _validateScope(letter, volume);
-    if (allocationSupported && _filename != null) {
+    if (letter != null) _validateScope(letter, volume);
+    if (letter != null && allocationSupported && _filename != null) {
       try {
         final journal = NtfsJournal(volume);
         try {
@@ -409,9 +405,15 @@ class _ScanWorker {
       final id = index.takeDirectory();
       if (id == null) break;
       final path = index.pathOf(id);
-      final nativePath = '$volume${path.substring(letter.length)}';
+      final nativePath = letter == null
+          ? path
+          : '$volume${path.substring(letter.length)}';
       try {
-        final exclusion = checkWindowsDirectory(nativePath);
+        final exclusion = letter != null
+            ? checkWindowsDirectory(nativePath)
+            : id != 0 && FileSystemEntity.isLinkSync(path)
+            ? IssueKind.link
+            : null;
         if (exclusion != null) throw DirectoryExcluded(exclusion);
         await _scanDirectory(id, path, nativePath);
       } on DirectoryExcluded catch (problem) {
@@ -427,12 +429,18 @@ class _ScanWorker {
         }
       } on FileSystemException catch (problem) {
         // The Dart reference enumerator can raise a platform I/O exception.
-        if (job.backend != ScanBackend.dart) rethrow;
+        if (Platform.isWindows && job.backend != ScanBackend.dart) rethrow;
         final code = problem.osError?.errorCode;
         _record(
           id,
           path,
-          code == null ? IssueKind.io : WindowsFileError(code).kind,
+          Platform.isWindows && code != null
+              ? WindowsFileError(code).kind
+              : switch (code) {
+                  1 || 13 => IssueKind.denied,
+                  2 || 20 => IssueKind.missing,
+                  _ => IssueKind.io,
+                },
           code: code,
         );
         _verifyVolume();
@@ -451,7 +459,8 @@ class _ScanWorker {
     index.commit();
     status = issueCounts.isEmpty ? ScanStatus.completed : ScanStatus.incomplete;
     finishedAt = DateTime.now();
-    if (scope == letter &&
+    if (letter != null &&
+        scope == letter &&
         allocationSupported &&
         measuredFiles == eligibleFiles) {
       final space = windowsSpace(letter);
@@ -480,25 +489,43 @@ class _ScanWorker {
     }
   }
 
+  String _prepareWindows(String letter) {
+    if (!RegExp(r'^[a-zA-Z]:\\').hasMatch(scope) || !isLocalDrive(letter)) {
+      throw const _Stopped('Scegli una cartella su un’unità locale Windows.');
+    }
+    final volume = windowsVolumeGuid(letter);
+    if (volume == null ||
+        (job.expectedVolume != null && job.expectedVolume != volume)) {
+      throw const _Stopped('L’unità è cambiata o non è disponibile.');
+    }
+    _letterRoot = letter;
+    allocationSupported =
+        job.backend == ScanBackend.windows &&
+        windowsFileSystem(letter) == 'NTFS';
+    return volume;
+  }
+
+  String _pathKey(String path) {
+    final normalized = _path.normalize(path);
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
   void _prepareIndex() {
-    final selected = scope.toLowerCase();
+    final selected = _pathKey(scope);
     final catalogDirectory = job.catalogDirectory ?? job.indexDirectory;
     final standard = catalogDirectory == null
         ? null
-        : windowsPath.normalize(catalogDirectory).toLowerCase();
+        : _pathKey(catalogDirectory);
     final active = job.indexDirectory == null
         ? null
-        : windowsPath.normalize(job.indexDirectory!).toLowerCase();
+        : _pathKey(job.indexDirectory!);
     if (standard != null) _excludedPaths[standard] = IssueKind.indexExcluded;
     if (active != null) _excludedPaths[active] = IssueKind.indexExcluded;
     for (final path in job.exclusions) {
-      _excludedPaths.putIfAbsent(
-        windowsPath.normalize(path).toLowerCase(),
-        () => IssueKind.userExcluded,
-      );
+      _excludedPaths.putIfAbsent(_pathKey(path), () => IssueKind.userExcluded);
     }
     for (final item in _excludedPaths.entries) {
-      if (selected == item.key || windowsPath.isWithin(item.key, selected)) {
+      if (selected == item.key || _path.isWithin(item.key, selected)) {
         throw _Stopped(
           item.value == IssueKind.userExcluded
               ? 'La cartella rientra nelle esclusioni di scansione.'
@@ -508,20 +535,20 @@ class _ScanWorker {
     }
     final differences =
         _excludedPaths.keys
-            .where(
-              (path) =>
-                  path != standard && windowsPath.isWithin(selected, path),
-            )
-            .map((path) => windowsPath.relative(path, from: selected))
+            .where((path) => path != standard && _path.isWithin(selected, path))
+            .map((path) => _path.relative(path, from: selected))
             .toList()
           ..sort();
-    _profile = '${job.backend.name}|${jsonEncode(differences)}';
+    final backend = Platform.isWindows ? job.backend.name : 'posix';
+    _profile = '$backend|${jsonEncode(differences)}';
     if (job.indexDirectory case final directory?) {
       final catalog = _catalog = IndexCatalog(catalogDirectory!);
       final filename = _filename = catalog.newFilename(
         dataDirectory: directory,
       );
-      final available = windowsSpace(directory)?.available;
+      final available = Platform.isWindows
+          ? windowsSpace(directory)?.available
+          : null;
       final key = snapshotKey(_volume!, scope, _profile);
       final last = catalog
           .history()
@@ -557,13 +584,15 @@ class _ScanWorker {
   }
 
   Future<void> _scanDirectory(int id, String path, String nativePath) async {
-    final cursor = switch (job.backend) {
-      ScanBackend.dart => DartDirectoryCursor(path),
-      ScanBackend.windows when allocationSupported => openNtfsCursor(
-        nativePath,
-      ),
-      _ => WindowsDirectoryCursor(nativePath),
-    };
+    final cursor = !Platform.isWindows
+        ? PosixDirectoryCursor(path)
+        : switch (job.backend) {
+            ScanBackend.dart => DartDirectoryCursor(path),
+            ScanBackend.windows when allocationSupported => openNtfsCursor(
+              nativePath,
+            ),
+            _ => WindowsDirectoryCursor(nativePath),
+          };
     try {
       var reachedEnd = false;
       while (!reachedEnd && !cancelled && !closed) {
@@ -585,9 +614,7 @@ class _ScanWorker {
               directoryCount++;
               if (_excludedPaths.isNotEmpty) {
                 issue =
-                    _excludedPaths[windowsPath
-                        .join(path, entry.name)
-                        .toLowerCase()] ??
+                    _excludedPaths[_pathKey(_path.join(path, entry.name))] ??
                     issue;
               }
               index.addDirectory(
@@ -621,7 +648,7 @@ class _ScanWorker {
             if (issue != null) {
               gaps = true;
               missing = missing || issue.meansMissingData;
-              _rememberIssue(windowsPath.join(path, entry.name), issue);
+              _rememberIssue(_path.join(path, entry.name), issue);
             }
             if (clock.elapsedMilliseconds - lastYieldMs >= 12) break;
           }
@@ -658,7 +685,7 @@ class _ScanWorker {
 
   void _verifyVolume() {
     lastVolumeCheckMs = clock.elapsedMilliseconds;
-    if (windowsVolumeGuid(_letterRoot!) != _volume) {
+    if (_letterRoot case final root? when windowsVolumeGuid(root) != _volume) {
       throw const _Stopped('L’unità è stata scollegata o sostituita.');
     }
   }

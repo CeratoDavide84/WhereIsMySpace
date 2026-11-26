@@ -8,8 +8,8 @@ import 'package:win32/win32.dart';
 import '../core/scan_model.dart';
 import '../core/windows_path.dart';
 
-class WindowsDirectoryEntry {
-  const WindowsDirectoryEntry(
+class DirectoryEntry {
+  const DirectoryEntry(
     this.name,
     this.directory,
     this.bytes,
@@ -111,7 +111,7 @@ IssueKind? checkWindowsDirectory(String path) => using((arena) {
 });
 
 abstract interface class DirectoryCursor {
-  WindowsDirectoryEntry? next();
+  DirectoryEntry? next();
   void close();
 }
 
@@ -156,7 +156,7 @@ class WindowsDirectoryCursor implements DirectoryCursor {
   ) => FindFirstFileEx(query, level, _data, FindExSearchNameMatch, flags);
 
   @override
-  WindowsDirectoryEntry? next() {
+  DirectoryEntry? next() {
     if (!_handle.isValid) return null;
     while (true) {
       if (!_first) {
@@ -179,13 +179,7 @@ class WindowsDirectoryCursor implements DirectoryCursor {
           : (data.nFileSizeHigh << 32) | data.nFileSizeLow;
       final time = data.ftLastWriteTime;
       final ticks = (time.dwHighDateTime << 32) | time.dwLowDateTime;
-      return WindowsDirectoryEntry(
-        name,
-        directory,
-        size,
-        _modified(ticks),
-        issue,
-      );
+      return DirectoryEntry(name, directory, size, _modified(ticks), issue);
     }
   }
 
@@ -334,7 +328,7 @@ class _NtfsDirectoryCursor implements DirectoryCursor {
   }
 
   @override
-  WindowsDirectoryEntry? next() {
+  DirectoryEntry? next() {
     while (!_end) {
       if (_offset < 0) {
         _fill();
@@ -365,7 +359,7 @@ class _NtfsDirectoryCursor implements DirectoryCursor {
       final directory = attributes & FILE_ATTRIBUTE_DIRECTORY != 0;
       final issue = _excludedByAttributes(attributes);
       if (issue != null) {
-        return WindowsDirectoryEntry(
+        return DirectoryEntry(
           name,
           directory,
           0,
@@ -381,7 +375,7 @@ class _NtfsDirectoryCursor implements DirectoryCursor {
         hasIdentity |= byte != 0;
       }
       if (directory) {
-        return WindowsDirectoryEntry(
+        return DirectoryEntry(
           name,
           true,
           0,
@@ -396,7 +390,7 @@ class _NtfsDirectoryCursor implements DirectoryCursor {
           0) {
         allocation = _specialAllocation(windowsPath.join(path, name)) ?? -1;
       }
-      return WindowsDirectoryEntry(
+      return DirectoryEntry(
         name,
         false,
         header.logical,
@@ -442,14 +436,14 @@ class DartDirectoryCursor implements DirectoryCursor {
   final Iterator<FileSystemEntity> _entries;
 
   @override
-  WindowsDirectoryEntry? next() {
+  DirectoryEntry? next() {
     if (!_entries.moveNext()) return null;
     final entry = _entries.current;
     final name = windowsPath.basename(entry.path);
     return using((arena) {
       final result = GetFileAttributes(entry.path.toPcwstr(allocator: arena));
       if (result.value == 0xffffffff) {
-        return WindowsDirectoryEntry(
+        return DirectoryEntry(
           name,
           false,
           0,
@@ -461,10 +455,10 @@ class DartDirectoryCursor implements DirectoryCursor {
       final dir = attrs & FILE_ATTRIBUTE_DIRECTORY != 0;
       final excluded = _excludedByAttributes(attrs);
       if (excluded != null) {
-        return WindowsDirectoryEntry(name, dir, 0, null, excluded);
+        return DirectoryEntry(name, dir, 0, null, excluded);
       }
       final stat = entry.statSync();
-      return WindowsDirectoryEntry(
+      return DirectoryEntry(
         name,
         dir,
         dir ? 0 : stat.size,

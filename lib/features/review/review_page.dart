@@ -29,7 +29,7 @@ class ReviewPage extends StatefulWidget {
   final bool Function(IndexedSnapshot) isConnected;
   final List<FolderRule> rules;
   final void Function(IndexedSnapshot snapshot, String relative) onReveal;
-  final VoidCallback onSettings;
+  final VoidCallback? onSettings;
 
   @override
   State<ReviewPage> createState() => _ReviewPageState();
@@ -122,7 +122,7 @@ class _ReviewPageState extends State<ReviewPage> {
       showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(windowsPath.basename(item.path)),
+          title: Text(pathForScope(item.path).basename(item.path)),
           content: SizedBox(
             width: 560,
             child: Column(
@@ -179,11 +179,12 @@ class _ReviewPageState extends State<ReviewPage> {
                   style: theme.textTheme.headlineSmall,
                 ),
               ),
-              TextButton.icon(
-                onPressed: widget.onSettings,
-                icon: const Icon(Icons.tune, size: 18),
-                label: const Text('Cartelle e indice'),
-              ),
+              if (widget.onSettings != null)
+                TextButton.icon(
+                  onPressed: widget.onSettings,
+                  icon: const Icon(Icons.tune, size: 18),
+                  label: const Text('Cartelle e indice'),
+                ),
             ],
           ),
           const SizedBox(height: 10),

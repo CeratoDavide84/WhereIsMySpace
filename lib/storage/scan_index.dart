@@ -165,7 +165,10 @@ class ScanIndex {
         final old = previous.single;
         final oldId = old['id'] as int;
         attributed =
-            windowsPath.join(parentPath, name).compareTo(pathOf(oldId)) < 0;
+            pathForScope(parentPath)
+                .join(parentPath, name)
+                .compareTo(pathOf(oldId)) <
+            0;
         if (attributed) {
           _query('UPDATE nodes SET allocated=0, attributed=0 WHERE id=?')
               .execute([oldId]);
@@ -419,13 +422,16 @@ class ScanIndex {
     SELECT * FROM chain ORDER BY depth DESC
   ''').select([id]);
 
-  String pathOf(int id) => windowsPath.joinAll(
-    _chain(id).map(
-      (row) => row['id'] == 0 && displayScope != null
-          ? displayScope!
-          : row['name'] as String,
-    ),
-  );
+  String pathOf(int id) {
+    final parts = _chain(id)
+        .map(
+          (row) => row['id'] == 0 && displayScope != null
+              ? displayScope!
+              : row['name'] as String,
+        )
+        .toList();
+    return parts.isEmpty ? '' : pathForScope(parts.first).joinAll(parts);
+  }
 
   List<ScanEntry> breadcrumbs(int id, ScanMetric metric) {
     final result = <ScanEntry>[];
@@ -435,7 +441,7 @@ class ScanIndex {
           : row['name'] as String;
       final path = result.isEmpty
           ? name
-          : windowsPath.join(result.last.path, name);
+          : pathForScope(result.first.path).join(result.last.path, name);
       result.add(_entry(row, path, metric));
     }
     return result;
@@ -498,7 +504,7 @@ class ScanIndex {
         .map(
           (row) => _entry(
             row,
-            windowsPath.join(folder.path, row['name'] as String),
+            pathForScope(folder.path).join(folder.path, row['name'] as String),
             folder.metric,
           ),
         )

@@ -1,6 +1,10 @@
 import 'package:path/path.dart' as p;
 
 final windowsPath = p.Context(style: p.Style.windows);
+final _drivePath = RegExp(r'^[a-zA-Z]:\\');
+
+p.Context pathForScope(String scope) =>
+    _drivePath.hasMatch(scope) ? windowsPath : p.posix;
 
 const extendedPathPrefix = r'\\?\';
 

@@ -213,7 +213,7 @@ GrowthResult _read(
           branch: GrowthBranch(
             oldId,
             newId,
-            windowsPath.join(branch.relative, name),
+            pathForScope(newer.scope).join(branch.relative, name),
             oldBlocked: row['old_issue'] != null || oldId == null && oldBlocked,
             newBlocked: row['new_issue'] != null || newId == null && newBlocked,
           ),

@@ -1,7 +1,7 @@
 name: where_is_my_space
 description: Analizzatore di spazio disco desktop.
 publish_to: none
-version: 0.6.2+8
+version: 0.7.0+9
 
 environment:
   sdk: ^3.13.2

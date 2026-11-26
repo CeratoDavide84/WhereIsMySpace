@@ -133,7 +133,6 @@ class _WorkspaceState extends State<_Workspace> {
   @override
   void initState() {
     super.initState();
-    if (!Platform.isWindows) return;
     _navigationChannel.setMethodCallHandler(_onNavigation);
     unawaited(_resumeAtStartup());
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
@@ -262,8 +261,9 @@ class _WorkspaceState extends State<_Workspace> {
         (matches.length == 1 ? matches.single : null);
   }
 
-  bool _connected(IndexedSnapshot snapshot) =>
-      _matching(snapshot.volumeIdentity).isNotEmpty;
+  bool _connected(IndexedSnapshot snapshot) => Platform.isWindows
+      ? _matching(snapshot.volumeIdentity).isNotEmpty
+      : Directory(snapshot.scope).existsSync();
 
   String _displayScope(IndexedSnapshot snapshot) {
     final drive = _knownDrive(snapshot);
@@ -323,6 +323,10 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   Future<void> _rescan(IndexedSnapshot snapshot) async {
+    if (!Platform.isWindows) {
+      await _startScan(snapshot.scope);
+      return;
+    }
     final drive = await _chooseDrive(snapshot);
     if (mounted && drive != null) {
       await _startScan(
@@ -443,7 +447,7 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   Future<void> _updateArchive() async {
-    if (_updatingNtfs || _recycling) return;
+    if (!Platform.isWindows || _updatingNtfs || _recycling) return;
     final snapshot = _openArchive;
     final scope = _scope;
     final mountedDrive = snapshot == null ? null : _knownDrive(snapshot);
@@ -527,6 +531,7 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   void _checkFolder(ScanView view, {bool force = false}) {
+    if (!Platform.isWindows) return;
     final filename = view.archiveFilename;
     final volume = view.volumeIdentity;
     if (filename == null || volume == null || view.finishedAt == null) return;
@@ -595,7 +600,7 @@ class _WorkspaceState extends State<_Workspace> {
     try {
       await _desktop.reveal(path, volumeIdentity: _view?.volumeIdentity);
     } catch (_) {
-      if (mounted) _notify('Impossibile aprire la posizione in Esplora file.');
+      if (mounted) _notify('Impossibile aprire la posizione nel file manager.');
     }
   }
 
@@ -708,6 +713,12 @@ class _WorkspaceState extends State<_Workspace> {
   }
 
   Future<void> _revealFrom(IndexedSnapshot snapshot, String relative) async {
+    if (!Platform.isWindows) {
+      await _reveal(
+        pathForScope(snapshot.scope).join(snapshot.scope, relative),
+      );
+      return;
+    }
     final drive = await _chooseDrive(snapshot);
     if (!mounted || drive == null) return;
     try {
@@ -771,38 +782,37 @@ class _WorkspaceState extends State<_Workspace> {
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
-                  if (Platform.isWindows)
-                    SegmentedButton<_Tab>(
-                      showSelectedIcon: false,
-                      segments: [
-                        const ButtonSegment(
-                          value: _Tab.volumes,
-                          icon: Icon(Icons.storage_outlined, size: 17),
-                          label: Text('Unità'),
-                        ),
-                        ButtonSegment(
-                          value: _Tab.explore,
-                          enabled: _session != null,
-                          icon: const Icon(Icons.folder_outlined, size: 17),
-                          label: const Text('Esplora'),
-                        ),
-                        const ButtonSegment(
-                          value: _Tab.growth,
-                          icon: Icon(Icons.timeline, size: 17),
-                          label: Text('Crescita'),
-                        ),
-                        const ButtonSegment(
-                          value: _Tab.review,
-                          icon: Icon(Icons.fact_check_outlined, size: 17),
-                          label: Text('Da esaminare'),
-                        ),
-                      ],
-                      selected: {_tab},
-                      onSelectionChanged: (choice) {
-                        setState(() => _tab = choice.single);
-                        if (_tab != _Tab.explore) unawaited(_refreshVolumes());
-                      },
-                    ),
+                  SegmentedButton<_Tab>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment(
+                        value: _Tab.volumes,
+                        icon: const Icon(Icons.storage_outlined, size: 17),
+                        label: Text(Platform.isWindows ? 'Unità' : 'Cartelle'),
+                      ),
+                      ButtonSegment(
+                        value: _Tab.explore,
+                        enabled: _session != null,
+                        icon: const Icon(Icons.folder_outlined, size: 17),
+                        label: const Text('Esplora'),
+                      ),
+                      const ButtonSegment(
+                        value: _Tab.growth,
+                        icon: Icon(Icons.timeline, size: 17),
+                        label: Text('Crescita'),
+                      ),
+                      const ButtonSegment(
+                        value: _Tab.review,
+                        icon: Icon(Icons.fact_check_outlined, size: 17),
+                        label: Text('Da esaminare'),
+                      ),
+                    ],
+                    selected: {_tab},
+                    onSelectionChanged: (choice) {
+                      setState(() => _tab = choice.single);
+                      if (_tab != _Tab.explore) unawaited(_refreshVolumes());
+                    },
+                  ),
                 ],
               ),
             ),
@@ -810,124 +820,124 @@ class _WorkspaceState extends State<_Workspace> {
           const Divider(height: 1),
           if (_checkingRecycle || _recycleProgress != null)
             RecycleActivity(progress: _recycleProgress),
-          if (!Platform.isWindows)
-            const Expanded(
-              child: Center(child: Text('Questa versione richiede Windows.')),
-            )
-          else
-            Expanded(
-              child: IndexedStack(
-                index: _tab.index,
-                sizing: StackFit.expand,
-                children: [
+          Expanded(
+            child: IndexedStack(
+              index: _tab.index,
+              sizing: StackFit.expand,
+              children: [
+                ExcludeFocus(
+                  excluding: _tab != _Tab.volumes,
+                  child: VolumesPage(
+                    volumes: _volumes,
+                    lastScans: _lastScans,
+                    loading: _loadingVolumes,
+                    failed: _volumeError,
+                    canScan: _canScan,
+                    onRefresh: _refreshVolumes,
+                    onChoose: _chooseFolder,
+                    latest: _latest,
+                    onOpenLatest: _openLatest,
+                    showVolumes: Platform.isWindows,
+                    onSettings: Platform.isWindows ? _editPreferences : null,
+                    onScan: (volume) => _startScan(
+                      volume.root,
+                      volumeIdentity: volume.identity,
+                    ),
+                  ),
+                ),
+                if (_scope case final scope?)
                   ExcludeFocus(
-                    excluding: _tab != _Tab.volumes,
-                    child: VolumesPage(
-                      volumes: _volumes,
-                      lastScans: _lastScans,
-                      loading: _loadingVolumes,
-                      failed: _volumeError,
-                      canScan: _canScan,
-                      onRefresh: _refreshVolumes,
-                      onChoose: _chooseFolder,
-                      latest: _latest,
-                      onOpenLatest: _openLatest,
-                      onSettings: _editPreferences,
-                      onScan: (volume) => _startScan(
-                        volume.root,
-                        volumeIdentity: volume.identity,
+                    excluding: _tab != _Tab.explore,
+                    child: ExplorePage(
+                      key: ValueKey(_scanId),
+                      scope: scope,
+                      view: _view,
+                      startError: _startError,
+                      loadingFolder:
+                          _startError == null &&
+                          (_view?.requestId ?? 0) != _requestId,
+                      cancelling: _cancelling,
+                      onCancel: _cancel,
+                      onRead: _readFolder,
+                      onSort: (sort) {
+                        final folder = _view?.breadcrumbs.last;
+                        if (folder != null) {
+                          _readFolder(folder.id, 0, sort: sort);
+                        }
+                      },
+                      onReveal: _reveal,
+                      onRecycle: Platform.isWindows ? _recycle : null,
+                      recycleBlocked: _recycleBlocked,
+                      recycling: _recycling,
+                      archived: _restored && Platform.isWindows,
+                      freshness: _freshness,
+                      incrementalStatus: _incrementalStatus,
+                      updatingNtfs: _updatingNtfs,
+                      needsFullScan: _needsFullScan,
+                      onCheckArchive: _view == null ? null : _updateArchive,
+                      onScanFolder: !_canScan || _view == null
+                          ? null
+                          : () => _startScan(
+                              _needsFullScan
+                                  ? scope
+                                  : _view!.breadcrumbs.last.path,
+                              volumeIdentity: _view?.volumeIdentity,
+                            ),
+                      onOpenRecycleBin: Platform.isWindows
+                          ? _openRecycleBin
+                          : null,
+                      onRescan: () => _startScan(
+                        scope,
+                        volumeIdentity: _view?.volumeIdentity,
                       ),
+                      onMetric: (metric) {
+                        final view = _view;
+                        if (view != null) {
+                          _readFolder(
+                            view.breadcrumbs.last.id,
+                            0,
+                            metric: metric,
+                          );
+                        }
+                      },
+                      onAliases: (id) => _session!.aliases(id),
+                      onIndexSettings: Platform.isWindows
+                          ? _editPreferences
+                          : null,
                     ),
+                  )
+                else
+                  const SizedBox.shrink(),
+                ExcludeFocus(
+                  excluding: _tab != _Tab.growth,
+                  child: GrowthPage(
+                    key: _growthPage,
+                    history: _history,
+                    enabled: _tab == _Tab.growth,
+                    label: _label,
+                    canScan: _canScan,
+                    isConnected: _connected,
+                    onScan: _rescan,
+                    onExplore: _openSnapshot,
+                    onReveal: _revealFrom,
                   ),
-                  if (_scope case final scope?)
-                    ExcludeFocus(
-                      excluding: _tab != _Tab.explore,
-                      child: ExplorePage(
-                        key: ValueKey(_scanId),
-                        scope: scope,
-                        view: _view,
-                        startError: _startError,
-                        loadingFolder:
-                            _startError == null &&
-                            (_view?.requestId ?? 0) != _requestId,
-                        cancelling: _cancelling,
-                        onCancel: _cancel,
-                        onRead: _readFolder,
-                        onSort: (sort) {
-                          final folder = _view?.breadcrumbs.last;
-                          if (folder != null) {
-                            _readFolder(folder.id, 0, sort: sort);
-                          }
-                        },
-                        onReveal: _reveal,
-                        onRecycle: _recycle,
-                        recycleBlocked: _recycleBlocked,
-                        recycling: _recycling,
-                        archived: _restored,
-                        freshness: _freshness,
-                        incrementalStatus: _incrementalStatus,
-                        updatingNtfs: _updatingNtfs,
-                        needsFullScan: _needsFullScan,
-                        onCheckArchive: _view == null ? null : _updateArchive,
-                        onScanFolder: !_canScan || _view == null
-                            ? null
-                            : () => _startScan(
-                                _needsFullScan
-                                    ? scope
-                                    : _view!.breadcrumbs.last.path,
-                                volumeIdentity: _view?.volumeIdentity,
-                              ),
-                        onOpenRecycleBin: _openRecycleBin,
-                        onRescan: () => _startScan(
-                          scope,
-                          volumeIdentity: _view?.volumeIdentity,
-                        ),
-                        onMetric: (metric) {
-                          final view = _view;
-                          if (view != null) {
-                            _readFolder(
-                              view.breadcrumbs.last.id,
-                              0,
-                              metric: metric,
-                            );
-                          }
-                        },
-                        onAliases: (id) => _session!.aliases(id),
-                        onIndexSettings: _editPreferences,
-                      ),
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  ExcludeFocus(
-                    excluding: _tab != _Tab.growth,
-                    child: GrowthPage(
-                      key: _growthPage,
-                      history: _history,
-                      enabled: _tab == _Tab.growth,
-                      label: _label,
-                      canScan: _canScan,
-                      isConnected: _connected,
-                      onScan: _rescan,
-                      onExplore: _openSnapshot,
-                      onReveal: _revealFrom,
-                    ),
+                ),
+                ExcludeFocus(
+                  excluding: _tab != _Tab.review,
+                  child: ReviewPage(
+                    history: _history,
+                    enabled: _tab == _Tab.review,
+                    label: _label,
+                    displayScope: _displayScope,
+                    isConnected: _connected,
+                    rules: _preferences.rules,
+                    onReveal: _revealFrom,
+                    onSettings: Platform.isWindows ? _editPreferences : null,
                   ),
-                  ExcludeFocus(
-                    excluding: _tab != _Tab.review,
-                    child: ReviewPage(
-                      history: _history,
-                      enabled: _tab == _Tab.review,
-                      label: _label,
-                      displayScope: _displayScope,
-                      isConnected: _connected,
-                      rules: _preferences.rules,
-                      onReveal: _revealFrom,
-                      onSettings: _editPreferences,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
+          ),
         ],
       ),
     );

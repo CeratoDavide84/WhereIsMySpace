@@ -18,6 +18,7 @@ class VolumesPage extends StatelessWidget {
     required this.latest,
     required this.onOpenLatest,
     required this.onSettings,
+    this.showVolumes = true,
     super.key,
   });
 
@@ -31,7 +32,8 @@ class VolumesPage extends StatelessWidget {
   final ValueChanged<DiskVolume> onScan;
   final IndexedSnapshot? latest;
   final VoidCallback onOpenLatest;
-  final VoidCallback onSettings;
+  final VoidCallback? onSettings;
+  final bool showVolumes;
 
   @override
   Widget build(BuildContext context) {
@@ -54,25 +56,28 @@ class VolumesPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Unità',
+                        showVolumes ? 'Unità' : 'Cartelle',
                         style: theme.textTheme.headlineLarge?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 5),
                       Text(
-                        'Scegli un’unità o una cartella da analizzare.',
+                        showVolumes
+                            ? 'Scegli un’unità o una cartella da analizzare.'
+                            : 'Scegli una cartella da analizzare.',
                         style: theme.textTheme.bodyLarge?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
-                  OutlinedButton.icon(
-                    onPressed: onSettings,
-                    icon: const Icon(Icons.tune, size: 18),
-                    label: const Text('Cartelle e indice'),
-                  ),
+                  if (onSettings != null)
+                    OutlinedButton.icon(
+                      onPressed: onSettings,
+                      icon: const Icon(Icons.tune, size: 18),
+                      label: const Text('Cartelle e indice'),
+                    ),
                   FilledButton.icon(
                     onPressed: canScan ? onChoose : null,
                     icon: const Icon(
@@ -121,45 +126,47 @@ class VolumesPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
               ],
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Unità locali',
-                      style: theme.textTheme.titleMedium,
+              if (showVolumes) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Unità locali',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Aggiorna unità',
+                      onPressed: loading ? null : onRefresh,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (loading && volumes.isEmpty)
+                  const LinearProgressIndicator(minHeight: 2)
+                else if (failed)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text('Impossibile aggiornare l’elenco delle unità.'),
+                  )
+                else if (volumes.isEmpty)
+                  const SpacePanel(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Nessuna unità locale disponibile.'),
+                  ),
+                for (final volume in volumes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _VolumeCard(
+                      volume: volume,
+                      lastScan: lastScans[volume.identity],
+                      onScan: volume.available && canScan
+                          ? () => onScan(volume)
+                          : null,
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Aggiorna unità',
-                    onPressed: loading ? null : onRefresh,
-                    icon: const Icon(Icons.refresh),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (loading && volumes.isEmpty)
-                const LinearProgressIndicator(minHeight: 2)
-              else if (failed)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('Impossibile aggiornare l’elenco delle unità.'),
-                )
-              else if (volumes.isEmpty)
-                const SpacePanel(
-                  padding: EdgeInsets.all(24),
-                  child: Text('Nessuna unità locale disponibile.'),
-                ),
-              for (final volume in volumes)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _VolumeCard(
-                    volume: volume,
-                    lastScan: lastScans[volume.identity],
-                    onScan: volume.available && canScan
-                        ? () => onScan(volume)
-                        : null,
-                  ),
-                ),
+              ],
             ],
           ),
         ),

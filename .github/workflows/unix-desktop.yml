@@ -1,0 +1,76 @@
+name: macOS and Linux
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.flutter-version'
+      - '.github/workflows/unix-desktop.yml'
+      - 'lib/**'
+      - 'test/**'
+      - 'hook/**'
+      - 'linux/**'
+      - 'macos/**'
+      - 'pubspec.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux
+            package: Where-Is-My-Space-Linux-x64
+          - runner: macos-15
+            target: macos
+            package: Where-Is-My-Space-macOS
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Linux dependencies
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev xvfb xauth
+      - name: Set up Flutter stable
+        run: |
+          git clone --branch "$(cat .flutter-version)" --depth 1 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter analyze --no-pub lib test tool hook
+      - run: flutter test --no-pub
+      - run: flutter build ${{ matrix.target }} --release --no-pub
+      - name: Smoke test and package Linux
+        if: matrix.target == 'linux'
+        run: |
+          bundle=build/linux/x64/release/bundle
+          file "$bundle/where_is_my_space"
+          exit_code=0
+          xvfb-run -a timeout 8s "$bundle/where_is_my_space" || exit_code=$?
+          test "$exit_code" -eq 124
+          tar -czf "${{ matrix.package }}.tar.gz" -C build/linux/x64/release bundle
+      - name: Smoke test and package macOS
+        if: matrix.target == 'macos'
+        run: |
+          app=build/macos/Build/Products/Release/where_is_my_space.app
+          binary="$app/Contents/MacOS/where_is_my_space"
+          lipo -archs "$binary"
+          "$binary" &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true' EXIT
+          sleep 8
+          kill -0 "$app_pid"
+          ditto -c -k --keepParent "$app" "${{ matrix.package }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.package }}
+          path: |
+            ${{ matrix.package }}.tar.gz
+            ${{ matrix.package }}.zip
+          if-no-files-found: error

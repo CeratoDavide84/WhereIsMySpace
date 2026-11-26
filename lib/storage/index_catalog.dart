@@ -9,11 +9,18 @@ import 'package:sqlite3/sqlite3.dart';
 import '../core/scan_model.dart';
 import '../core/windows_path.dart';
 
-String defaultIndexDirectory() => p.join(
-  Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path,
-  'WhereIsMySpace',
-  'index',
-);
+String defaultIndexDirectory() {
+  final env = Platform.environment;
+  final home = env['HOME'] ?? Directory.systemTemp.path;
+  final data = Platform.isWindows
+      ? env['LOCALAPPDATA'] ?? Directory.systemTemp.path
+      : Platform.isMacOS
+      ? p.join(home, 'Library', 'Application Support')
+      : env['XDG_DATA_HOME'] ?? p.join(home, '.local', 'share');
+  return p.join(data, 'WhereIsMySpace', 'index');
+}
+
+String get localFolderIdentity => 'local-folder:${Platform.operatingSystem}';
 
 Future<List<IndexedSnapshot>> findScanHistory(String directory) =>
     Isolate.run(() => IndexCatalog(directory).history());
@@ -31,8 +38,11 @@ Future<void> saveArchivedLocation(
   ArchivedLocation location,
 ) => Isolate.run(() => IndexCatalog(directory).rememberLocation(location));
 
-String volumeRelativePath(String path) =>
-    windowsPath.normalize(path).substring(windowsPath.rootPrefix(path).length);
+String volumeRelativePath(String path) {
+  final style = pathForScope(path);
+  final normalized = style.normalize(path);
+  return normalized.substring(style.rootPrefix(normalized).length);
+}
 
 String snapshotKey(String volume, String scope, String profile) =>
     jsonEncode([volume.toLowerCase(), volumeRelativePath(scope), profile]);
@@ -63,8 +73,9 @@ class IndexedSnapshot {
   String get key => snapshotKey(volumeIdentity, scope, profile);
   String get relativeRoot => volumeRelativePath(scope);
   bool get entireVolume => relativeRoot.isEmpty;
-  String onDrive(String root) =>
-      relativeRoot.isEmpty ? root : windowsPath.join(root, relativeRoot);
+  String onDrive(String root) => relativeRoot.isEmpty
+      ? root
+      : pathForScope(scope).join(root, relativeRoot);
 }
 
 class IndexCatalog {
