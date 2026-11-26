@@ -2,9 +2,9 @@
 
 **Trova cosa occupa spazio e scopri cosa è cresciuto tra due scansioni.**
 
-Where Is My Space? è un analizzatore di spazio disco per Windows che funziona offline. Puoi analizzare un’unità intera o una singola cartella, vedere subito i primi risultati e risalire dai progetti più grandi fino al singolo file.
+Where Is My Space? è un analizzatore di spazio disco che funziona offline. Su Windows puoi analizzare un’intera unità. Su Windows, macOS e Linux puoi iniziare da una cartella e risalire dai progetti più grandi fino al singolo file.
 
-[Scarica Where Is My Space? per Windows x64](https://github.com/CeratoDavide84/WhereIsMySpace/releases/latest) · [Guida tecnica](docs/guida-tecnica.md)
+[Scarica Windows x64](https://github.com/CeratoDavide84/WhereIsMySpace/releases/latest) · [Anteprima macOS e Linux](https://github.com/CeratoDavide84/WhereIsMySpace/releases/tag/v0.7.0) · [Guida tecnica](docs/guida-tecnica.md)
 
 ![La vista Esplora mostra lo stesso progetto selezionato nell’elenco e nella treemap](docs/treemap-m2.jpg)
 
@@ -17,20 +17,19 @@ Where Is My Space? è un analizzatore di spazio disco per Windows che funziona o
 | **Crescita** | Confronta le ultime due scansioni dello stesso perimetro per individuare file o cartelle nuovi, rimossi o ridimensionati. |
 | **Da esaminare** | Individua possibili candidati da controllare, tra cui output di build .NET, Flutter e CMake, cache, pesi AI e checkpoint. |
 
-Puoi selezionare più elementi e spostarli nel **Cestino** con una sola conferma. La barra di avanzamento indica l’elemento in corso e gli esiti. I suggerimenti sono solo da esaminare e ogni spostamento richiede una tua scelta.
+Su Windows puoi selezionare più elementi e spostarli nel **Cestino** con una sola conferma. La barra di avanzamento indica l’elemento in corso e gli esiti. I suggerimenti sono solo da esaminare e ogni spostamento richiede una tua scelta.
 
 ## Download e primo avvio
 
-1. Apri [l’ultima Release](https://github.com/CeratoDavide84/WhereIsMySpace/releases/latest) e scarica il file ZIP **Windows-x64** dagli **Assets**.
-2. Estrai tutto lo ZIP in una cartella. Lascia le DLL e la cartella `data` accanto a `where_is_my_space.exe`.
-3. Avvia `where_is_my_space.exe`. In **Unità**, scegli **Analizza** per un disco oppure **Scegli cartella** per limitare la scansione.
-4. Apri **Esplora** per vedere i risultati. Dopo una seconda scansione con le stesse esclusioni, usa **Crescita** per vedere dove è cambiato lo spazio occupato.
-
 | Sistema | Disponibilità |
 | --- | --- |
-| **Windows 11 x64** | Pacchetto portatile disponibile. L’allocazione su disco e l’aggiornamento incrementale sfruttano NTFS. |
-| **macOS** | Supporto da implementare e collaudare. |
-| **Linux** | Supporto da implementare e collaudare. |
+| **Windows 11 x64** | Estrai lo ZIP e avvia `where_is_my_space.exe`. Mantieni le DLL e la cartella `data` accanto all’eseguibile. |
+| **macOS · Apple Silicon e Intel** | Estrai lo ZIP dell’anteprima e apri l’app. Il pacchetto non è notarizzato. |
+| **Linux x64** | Estrai l’archivio dell’anteprima e avvia `bundle/where_is_my_space`. Serve un ambiente desktop con GTK 3. Il pacchetto è stato collaudato su Ubuntu 24.04. |
+
+Scegli **Scegli cartella** e poi apri **Esplora** per navigare nei risultati. Dopo la seconda scansione della stessa cartella, usa **Crescita** per capire dove è cambiato lo spazio occupato.
+
+Su macOS e Linux l’anteprima mostra le dimensioni logiche, salta i link simbolici e salva le scansioni in locale. L’elenco delle unità, l’allocazione su disco, l’aggiornamento NTFS e il Cestino sono disponibili nella versione Windows.
 
 ## Come leggere i risultati
 
@@ -38,7 +37,7 @@ Puoi selezionare più elementi e spostarli nel **Cestino** con una sola conferma
 
 **Riapertura e aggiornamento.** L’app riapre l’ultimo risultato salvato. Su NTFS usa il journal USN quando disponibile per rileggere le voci interessate dalle modifiche. Se il journal contiene lacune, l’app le segnala e indica quando serve rianalizzare il perimetro.
 
-**Dati locali.** La scansione legge i metadati del filesystem. Lo storico e le impostazioni vengono salvati sul computer, per impostazione predefinita in `%LOCALAPPDATA%\WhereIsMySpace\index`. Le scansioni funzionano senza servizi online.
+**Dati locali.** Le scansioni leggono i metadati del filesystem e funzionano senza servizi online. L’indice rimane sul computer nella directory dati dell’app. Su Windows la posizione predefinita è `%LOCALAPPDATA%\WhereIsMySpace\index`.
 
 **Cestino.** Lo spostamento è disponibile sui dischi fissi NTFS compatibili con il Cestino di Windows. I file spostati continuano a occupare spazio finché restano nel Cestino.
 
